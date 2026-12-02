@@ -637,6 +637,40 @@ function ensure(date, dow) {
   }
   return dy;
 }
+// Get bonus entries for the week starting at satKey
+function getWeekBonuses(satKey) {
+  var sat = new Date(satKey + 'T12:00:00');
+  var fri = new Date(sat); fri.setDate(fri.getDate() + 6);
+  return days.filter(function(d) {
+    if (d.d.indexOf('-bonus') < 0) return false;
+    var dateStr = d.d.substring(0, 10);
+    return dateStr >= satKey && dateStr <= ds(fri);
+  });
+}
+var addingBonus = false;
+function toggleAddBonus() { addingBonus = !addingBonus; render(); }
+function saveBonus() {
+  var amt = parseFloat(document.getElementById('bonusAmt').value) || 0;
+  var note = (document.getElementById('bonusNote').value || '').trim();
+  if (amt <= 0) { alert('Enter a bonus amount'); return; }
+  // Use first weekday (Monday) of current week as the date
+  var sat = new Date(curWeek);
+  var mon = new Date(sat); mon.setDate(mon.getDate() + 2);
+  var dateKey = ds(mon);
+  // Find unique bonus key
+  var suffix = '-bonus';
+  var idx = 1;
+  while (findDay(dateKey + suffix)) { idx++; suffix = '-bonus' + idx; }
+  var dow = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][mon.getDay()];
+  days.push({d: dateKey + suffix, w: dow, s:'', e:'', h:0, a:amt, n: note || 'Bonus', c:'gift', st:'unpaid', pd:null});
+  addingBonus = false;
+  render();
+}
+function deleteBonus(bonusId) {
+  if (!confirm('Remove this bonus?')) return;
+  days = days.filter(function(d) { return d.d !== bonusId; });
+  render();
+}
 function unpaidTotal() { var t = 0; days.forEach(function(d) { if (d.st === 'unpaid') t += dayTotal(d); }); return t; }
 function paidTotal() { var t = 0; pmts.forEach(function(p) { t += p.amt; }); return t; }
 // Calculate running credit: overpayments >= $100 add credit (rounded to $100),
@@ -934,10 +968,16 @@ function renderWeek(el) {
     if (!isWknd || showWeekend || dy.st !== '') wkDays.push(dy);
   }
   var wt = 0; wkDays.forEach(function(d) { wt += dayTotal(d); });
+  // Add bonuses to week total
+  var wkBonuses = getWeekBonuses(ds(curWeek));
+  var bonusTotal = 0; wkBonuses.forEach(function(b) { bonusTotal += dayTotal(b); });
+  wt += bonusTotal;
   var weekHrs = getWeekHours(wkDays);
   var otPremium = weekOvertimePremium(wkDays);
   wt += otPremium;
   var weekUnpaid = wkDays.filter(function(d) { return d.st === 'unpaid'; });
+  // Include unpaid bonuses
+  wkBonuses.forEach(function(b) { if (b.st === 'unpaid') weekUnpaid.push(b); });
   var weekUnpaidTotal = 0; weekUnpaid.forEach(function(d) { weekUnpaidTotal += dayTotal(d); });
 
   var h = '';
@@ -970,6 +1010,7 @@ function renderWeek(el) {
   } else {
     h += '<button class="px-3 py-1.5 bg-gray-200 text-gray-400 text-xs rounded-lg cursor-not-allowed" title="Nothing to clear (all days are paid)">Clear Week</button>';
   }
+  h += '<button onclick="toggleAddBonus()" class="px-3 py-1.5 bg-pink-600 text-white text-xs rounded-lg hover:bg-pink-700">+ Bonus</button>';
   h += '</div>';
   h += '<button onclick="toggleWeekend()" class="flex items-center gap-2 text-sm text-gray-500 cursor-pointer select-none">';
   h += '<span>Weekend</span>';
@@ -983,6 +1024,37 @@ function renderWeek(el) {
   h += '<div class="grid grid-cols-2 sm:grid-cols-3 ' + cols + ' gap-3 mb-4" style="align-items:stretch">';
   wkDays.forEach(function(dy) { h += renderDayCard(dy); });
   h += '</div>';
+
+  // Bonus entries for this week
+  var curSatKey = ds(curWeek);
+  var weekBonuses = getWeekBonuses(curSatKey);
+  if (weekBonuses.length > 0) {
+    weekBonuses.forEach(function(b) {
+      var bAmt = dayTotal(b);
+      h += '<div class="flex items-center justify-between bg-pink-50 border border-pink-200 rounded-lg px-4 py-2 mb-2">';
+      h += '<div class="flex items-center gap-2">';
+      h += '<span class="chip bg-pink-100 text-pink-700">' + catLabel(b.c) + '</span>';
+      h += '<span class="text-sm font-medium text-pink-800">' + (b.n || 'Bonus') + '</span>';
+      if (b.st === 'paid') h += '<span class="text-xs text-green-600 bg-green-100 px-1.5 py-0.5 rounded">Paid</span>';
+      h += '</div>';
+      h += '<div class="flex items-center gap-2">';
+      h += '<span class="font-bold text-pink-700">' + fmt$(bAmt) + '</span>';
+      if (b.st !== 'paid') h += '<button onclick="deleteBonus(\'' + b.d + '\')" class="text-red-400 hover:text-red-600 text-xs ml-1" title="Remove">&times;</button>';
+      h += '</div></div>';
+    });
+  }
+
+  // Add bonus form
+  if (addingBonus) {
+    h += '<div class="bg-pink-50 border border-pink-300 rounded-lg p-4 mb-3">';
+    h += '<div class="text-sm font-semibold text-pink-800 mb-2">Add Bonus / Gift</div>';
+    h += '<div class="flex flex-wrap gap-3 items-end">';
+    h += '<div><label class="text-xs text-pink-700 block">Amount ($)</label><input type="number" id="bonusAmt" step="0.01" placeholder="50.00" class="px-2 py-1.5 border rounded text-sm w-28"></div>';
+    h += '<div class="flex-1"><label class="text-xs text-pink-700 block">Note (optional)</label><input type="text" id="bonusNote" placeholder="e.g. Birthday gift" class="px-2 py-1.5 border rounded text-sm w-full"></div>';
+    h += '<button onclick="saveBonus()" class="px-4 py-1.5 bg-pink-600 text-white rounded text-sm hover:bg-pink-700">Save</button>';
+    h += '<button onclick="addingBonus=false;render()" class="px-4 py-1.5 bg-gray-300 text-gray-700 rounded text-sm">Cancel</button>';
+    h += '</div></div>';
+  }
 
   // Inline edit panel
   if (editingDate) {
@@ -1009,12 +1081,16 @@ function renderWeek(el) {
       if (otPremium > 0) h += ' · <span class="text-orange-600">' + (getWeekWorkedHours(wkDays) - 40) + 'h overtime</span>';
       h += '</div>';
     }
-    var weekBase = wt - otPremium;
+    var weekBase = wt - otPremium - bonusTotal;
     var running = weekBase;
     h += '<span class="text-green-800">' + fmt$(weekBase) + ' base</span>';
     if (otPremium > 0) {
       running += otPremium;
       h += '<div class="mt-1"><span class="text-sm text-orange-600">Overtime: +' + fmt$(otPremium) + ' = ' + fmt$(running) + '</span></div>';
+    }
+    if (bonusTotal > 0) {
+      running += bonusTotal;
+      h += '<div class="mt-1"><span class="text-sm text-pink-600">Bonus/Gift: +' + fmt$(bonusTotal) + ' = ' + fmt$(running) + '</span></div>';
     }
     if (hasParking) {
       running -= curParkingAmt;
@@ -1244,9 +1320,10 @@ function renderEditPanel(dy) {
 
 function renderHist(el) {
   // Dashboard stats
-  var catCounts = {}; var totalDays = 0;
+  var catCounts = {}; var totalDays = 0; var bonusCount = 0;
   days.forEach(function(d) {
-    if (d.st === '' || d.d.indexOf('-bonus') >= 0) return;
+    if (d.st === '') return;
+    if (d.d.indexOf('-bonus') >= 0) { bonusCount++; return; }
     catCounts[d.c] = (catCounts[d.c] || 0) + 1;
     totalDays++;
   });
@@ -1264,8 +1341,9 @@ function renderHist(el) {
   // Build week groups
   var groups = {};
   days.forEach(function(d) {
-    if (d.d.indexOf('-bonus') >= 0 || d.st === '') return;
-    var mon = ds(getMon(new Date(d.d + 'T12:00:00')));
+    if (d.st === '') return;
+    var dateStr = d.d.substring(0, 10);
+    var mon = ds(getMon(new Date(dateStr + 'T12:00:00')));
     if (!groups[mon]) groups[mon] = [];
     groups[mon].push(d);
   });
@@ -1369,11 +1447,18 @@ function renderHist(el) {
         h += '<span class="text-xs font-medium text-gray-400">Wk of ' + w.monLabel + '</span></div>';
       }
       w.days.forEach(function(d) {
+        var isBonus = d.d.indexOf('-bonus') >= 0;
         h += '<div class="px-4 py-1.5 flex justify-between items-center text-sm border-b border-gray-50">';
-        h += '<div class="flex items-center gap-2"><span class="text-gray-600">' + fmtShort(d.d) + '</span>';
-        if (d.c && CATS[d.c]) h += '<span class="chip ' + catColor(d.c) + '">' + catLabel(d.c) + '</span>';
-        if (d.s && d.e) h += '<span class="text-xs text-gray-400">' + fmtTime(d.s) + '\u2013' + fmtTime(d.e) + '</span>';
-        h += '</div><span class="font-medium text-indigo-600">' + fmt$(dayTotal(d)) + '</span></div>';
+        if (isBonus) {
+          h += '<div class="flex items-center gap-2"><span class="text-pink-600">&#127873;</span>';
+          h += '<span class="chip bg-pink-100 text-pink-700">' + (d.n || 'Bonus') + '</span>';
+          h += '</div><span class="font-medium text-pink-600">+' + fmt$(dayTotal(d)) + '</span></div>';
+        } else {
+          h += '<div class="flex items-center gap-2"><span class="text-gray-600">' + fmtShort(d.d) + '</span>';
+          if (d.c && CATS[d.c]) h += '<span class="chip ' + catColor(d.c) + '">' + catLabel(d.c) + '</span>';
+          if (d.s && d.e) h += '<span class="text-xs text-gray-400">' + fmtTime(d.s) + '\u2013' + fmtTime(d.e) + '</span>';
+          h += '</div><span class="font-medium text-indigo-600">' + fmt$(dayTotal(d)) + '</span></div>';
+        }
       });
     });
     // Subtotal + Payment footer
