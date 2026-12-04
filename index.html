@@ -294,7 +294,7 @@ function startRealtimeSync() {
       var c = JSON.parse(doc.data().items);
       // Merge server cats with hardcoded defaults so new code categories aren't lost
       var merged = {};
-      var DEFAULTS = {regular:{label:'Regular Work Day',color:'bg-blue-100 text-blue-700',calc:'manual'},'vacation-family':{label:'Vacation (Family)',color:'bg-purple-100 text-purple-700',calc:'auto'},'vacation-nanny':{label:'Vacation (Nanny)',color:'bg-orange-100 text-orange-700',calc:'auto'},'vacation-nanny-unpaid':{label:'Vacation (Nanny) - Unpaid',color:'bg-orange-100 text-orange-600',calc:'zero'},holiday:{label:'Holiday',color:'bg-amber-100 text-amber-700',calc:'auto'},snow:{label:'Snow Day',color:'bg-cyan-100 text-cyan-700',calc:'auto'},gift:{label:'Gift/Bonus',color:'bg-pink-100 text-pink-700',calc:'manual'}};
+      var DEFAULTS = {regular:{label:'Regular Work Day',color:'bg-blue-100 text-blue-700',calc:'manual'},'vacation-family':{label:'Vacation (Family)',color:'bg-purple-100 text-purple-700',calc:'auto'},'vacation-nanny':{label:'Vacation (Nanny)',color:'bg-orange-100 text-orange-700',calc:'auto'},'vacation-nanny-unpaid':{label:'Vacation (Nanny) - Unpaid',color:'bg-orange-100 text-orange-600',calc:'zero'},sick:{label:'Sick Day',color:'bg-red-100 text-red-700',calc:'auto'},holiday:{label:'Holiday',color:'bg-amber-100 text-amber-700',calc:'auto'},snow:{label:'Snow Day',color:'bg-cyan-100 text-cyan-700',calc:'auto'}};
       Object.keys(DEFAULTS).forEach(function(k) { merged[k] = DEFAULTS[k]; });
       Object.keys(c).forEach(function(k) { merged[k] = c[k]; });
       if (JSON.stringify(merged) !== JSON.stringify(CATS)) {
@@ -350,9 +350,9 @@ var CATS = {
   'vacation-family': {label:'Vacation (Family)', color:'bg-purple-100 text-purple-700', calc:'auto'},
   'vacation-nanny':  {label:'Vacation (Nanny)',  color:'bg-orange-100 text-orange-700', calc:'auto'},
   'vacation-nanny-unpaid': {label:'Vacation (Nanny) - Unpaid', color:'bg-orange-100 text-orange-600', calc:'zero'},
+  sick:              {label:'Sick Day',          color:'bg-red-100 text-red-700',       calc:'auto'},
   holiday:           {label:'Holiday',           color:'bg-amber-100 text-amber-700',   calc:'auto'},
-  snow:              {label:'Snow Day',          color:'bg-cyan-100 text-cyan-700',     calc:'auto'},
-  gift:              {label:'Gift/Bonus',        color:'bg-pink-100 text-pink-700',     calc:'manual'}
+  snow:              {label:'Snow Day',          color:'bg-cyan-100 text-cyan-700',     calc:'auto'}
 };
 
 // ====== DATA ======
@@ -362,7 +362,7 @@ var days = [
 {d:'2025-12-17',w:'Wed',s:'09:00',e:'17:00',h:8,a:12,n:'',c:'regular',st:'paid',pd:'2025-12-19'},
 {d:'2025-12-18',w:'Thu',s:'09:00',e:'17:00',h:8,a:12,n:'',c:'regular',st:'paid',pd:'2025-12-19'},
 {d:'2025-12-19',w:'Fri',s:'09:00',e:'14:00',h:5,a:12,n:'',c:'regular',st:'paid',pd:'2025-12-19'},
-{d:'2025-12-19-bonus',w:'Fri',s:'',e:'',h:8,a:0,n:'ANNUAL BONUS',c:'gift',st:'paid',pd:'2025-12-19'},
+{d:'2025-12-19-bonus',w:'Fri',s:'',e:'',h:0,a:1110,n:'Annual bonus',c:'gift',st:'paid',pd:'2025-12-19'},
 {d:'2025-12-22',w:'Mon',s:'09:00',e:'17:00',h:8,a:12,n:'',c:'regular',st:'paid',pd:'2025-12-23'},
 {d:'2025-12-23',w:'Tue',s:'09:00',e:'17:00',h:8,a:12,n:'',c:'regular',st:'paid',pd:'2025-12-23'},
 {d:'2025-12-24',w:'Wed',s:'',e:'',h:0,a:0,n:'',c:'vacation-family',st:'paid',pd:'2025-12-23'},
@@ -1401,7 +1401,11 @@ function renderHist(el) {
     var blockParking = 0;
     var blockHrs = 0;
     var blockOt = 0;
-    block.weeks.forEach(function(w) { totalDayCount += w.days.length; blockTotal += w.tot; blockHrs += w.hrs; blockOt += w.ot; blockParking += weekParkingAmount(w.key); });
+    var blockHasBonus = false;
+    block.weeks.forEach(function(w) {
+      totalDayCount += w.days.length; blockTotal += w.tot; blockHrs += w.hrs; blockOt += w.ot; blockParking += weekParkingAmount(w.key);
+      w.days.forEach(function(d) { if (d.d.indexOf('-bonus') >= 0) blockHasBonus = true; });
+    });
     var blockNet = blockTotal - blockParking;
     var allPaid = block.weeks.every(function(w) { return w.allPaid; });
     var multiWeek = block.weeks.length > 1;
@@ -1419,6 +1423,7 @@ function renderHist(el) {
     h += '<span class="font-medium text-sm text-gray-800">' + headerLabel + '</span>';
     h += '<span class="text-xs text-gray-400">' + totalDayCount + 'd · ' + blockHrs + 'h</span>';
     if (blockOt > 0) h += '<span class="text-xs text-orange-500">OT</span>';
+    if (blockHasBonus) h += '<span title="Includes bonus/gift">&#127873;</span>';
     if (allPaid) {
       h += '<span class="chip bg-green-100 text-green-700">Paid</span>';
     } else {
@@ -1493,7 +1498,16 @@ function renderHist(el) {
       h += '<span class="text-green-700 font-medium">Paid on ' + fmtShort(block.pmtDt) + '</span>';
       h += '<div class="flex items-center gap-2">';
       h += '<span class="font-bold text-green-700">' + fmt$(block.pmtAmt) + '</span>';
+      h += '<button onclick="event.stopPropagation();editPayment(\'' + block.pmtDt + '\',' + block.pmtAmt + ')" class="text-xs text-indigo-400 hover:text-indigo-600">edit</button>';
       h += '<button onclick="event.stopPropagation();deletePayment(\'' + block.pmtDt + '\')" class="text-xs text-red-400 hover:text-red-600">delete</button>';
+      h += '</div></div>';
+      // Inline payment edit form
+      h += '<div id="pmt-edit-' + block.pmtDt.replace(/-/g,'') + '" class="hidden px-4 py-3 bg-yellow-50 border-t border-yellow-200">';
+      h += '<div class="flex flex-wrap gap-3 items-end">';
+      h += '<div><label class="text-xs text-yellow-700 block">Date</label><input type="date" id="pmt-ed-date-' + block.pmtDt.replace(/-/g,'') + '" value="' + block.pmtDt + '" class="px-2 py-1.5 border rounded text-sm"></div>';
+      h += '<div><label class="text-xs text-yellow-700 block">Amount</label><input type="number" id="pmt-ed-amt-' + block.pmtDt.replace(/-/g,'') + '" step="0.01" value="' + block.pmtAmt.toFixed(2) + '" class="px-2 py-1.5 border rounded text-sm w-28"></div>';
+      h += '<button onclick="savePaymentEdit(\'' + block.pmtDt + '\')" class="px-3 py-1.5 bg-yellow-600 text-white rounded text-sm hover:bg-yellow-700">Save</button>';
+      h += '<button onclick="document.getElementById(\'pmt-edit-' + block.pmtDt.replace(/-/g,'') + '\').classList.add(\'hidden\')" class="px-3 py-1.5 bg-gray-300 text-gray-700 rounded text-sm">Cancel</button>';
       h += '</div></div>';
     }
     h += '</div></div>';
@@ -1606,6 +1620,28 @@ function clearWeek() {
 }
 
 // ====== PAY ======
+function editPayment(pdt, amt) {
+  var id = 'pmt-edit-' + pdt.replace(/-/g,'');
+  var el = document.getElementById(id);
+  if (el) el.classList.toggle('hidden');
+}
+function savePaymentEdit(oldDt) {
+  var idKey = oldDt.replace(/-/g,'');
+  var newDt = document.getElementById('pmt-ed-date-' + idKey).value;
+  var newAmt = parseFloat(document.getElementById('pmt-ed-amt-' + idKey).value) || 0;
+  if (!newDt) { alert('Enter a date'); return; }
+  // Update the payment record
+  pmts.forEach(function(p) {
+    if (p.dt === oldDt) { p.dt = newDt; p.amt = newAmt; }
+  });
+  // Update days that reference the old payment date
+  if (newDt !== oldDt) {
+    days.forEach(function(dy) {
+      if (dy.pd === oldDt) dy.pd = newDt;
+    });
+  }
+  render();
+}
 function deletePayment(pdt) {
   // Revert all days paid on that date back to unpaid
   days.forEach(function(dy) {
