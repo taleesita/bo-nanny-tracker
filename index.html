@@ -330,6 +330,15 @@ function startRealtimeSync() {
 
 // ====== CONFIG ======
 var RATE = 30, TOLL = 12, OVERTIME_RATE = 45;
+var RATE_CHANGES = [
+  {from: '2026-12-21', rate: 32}
+  // {from: '2027-02-XX', rate: 35}  // uncomment when baby #2 arrives
+];
+function rateForDate(dateStr) {
+  var r = RATE;
+  RATE_CHANGES.forEach(function(rc) { if (dateStr >= rc.from) r = rc.rate; });
+  return r;
+}
 var PARKING_MONTHLY = 175, PARKING_WEEKLY = PARKING_MONTHLY / 4; // $350/mo split 50/50
 var PARKING_MONTHLY_START = '2026-10-01'; // From Oct: deduct $175 once on 1st parking week of month
 var PARKING_START = '2026-06-06'; // Sat start of first week with parking deduction
@@ -623,8 +632,9 @@ function isZero(catKey) { var c = CATS[catKey]; return c && c.calc === 'zero'; }
 function dayTotal(dy) {
   if (!dy || dy.st === '') return 0;
   if (isZero(dy.c)) return 0;
-  if (isAuto(dy.c)) return RATE * (DHRS[dy.w] || 8);
-  return RATE * effectiveHours(dy) + (dy.a || 0);
+  var r = rateForDate(dy.d.substring(0, 10));
+  if (isAuto(dy.c)) return r * (DHRS[dy.w] || 8);
+  return r * effectiveHours(dy) + (dy.a || 0);
 }
 
 function findDay(date) { return days.find(function(x) { return x.d === date; }); }
@@ -742,7 +752,7 @@ function fridayAdjustmentOutstanding() {
       return p.dt >= CREDIT_CUTOFF && p.dt >= dateStr;
     });
     if (settled) return;
-    adj += (effH - actualH) * RATE;
+    adj += (effH - actualH) * rateForDate(dateStr);
   });
   return adj;
 }
@@ -755,7 +765,7 @@ function fridayAdjustmentTotal() {
     if (dateStr < FRIDAY_MIN_START) return;
     var effH = effectiveHours(d);
     var actualH = d.h || 0;
-    if (effH > actualH) adj += (effH - actualH) * RATE;
+    if (effH > actualH) adj += (effH - actualH) * rateForDate(dateStr);
   });
   return adj;
 }
@@ -800,7 +810,7 @@ function getOverpayment() {
     var actualH = d.h || 0;
     if (effH <= actualH) return;
     var settled = pmts.some(function(p) { return p.dt >= CREDIT_CUTOFF && p.dt >= dateStr; });
-    if (settled) totalOwed += (effH - actualH) * RATE;
+    if (settled) totalOwed += (effH - actualH) * rateForDate(dateStr);
   });
   var diff = totalPaid - totalOwed;
   return diff > 10 ? diff : 0;
@@ -831,11 +841,12 @@ function getWeekBreakdown() {
       // Check if settled (same logic as fridayAdjustmentOutstanding)
       var settled = pmts.some(function(p) { return p.dt >= CREDIT_CUTOFF && p.dt >= dateStr; });
       if (settled) return;
-      var adj = (effH - actualH) * RATE;
+      var dayRate = rateForDate(dateStr);
+      var adj = (effH - actualH) * dayRate;
       var sat = ds(getMon(new Date(dateStr + 'T12:00:00')));
       if (!weeks[sat]) {
         weeks[sat] = { sat: sat, days: 0, base: adj, type: 'adjustment',
-          hrs: 0, ot: 0, parking: 0, net: adj, detail: 'Fri ' + fmtShort(dateStr) + ': paid ' + actualH + 'h but owed ' + effH + 'h — ' + (effH - actualH) + 'h shortfall × $' + RATE + ' = ' + fmt$(adj) };
+          hrs: 0, ot: 0, parking: 0, net: adj, detail: 'Fri ' + fmtShort(dateStr) + ': paid ' + actualH + 'h but owed ' + effH + 'h — ' + (effH - actualH) + 'h shortfall × $' + dayRate + ' = ' + fmt$(adj) };
       }
     }
   });
@@ -878,11 +889,13 @@ function getWeekWorkedHours(weekDays) {
   });
   return total;
 }
-// OT premium for a week: (hours over 40) * ($45 - $30)
+// OT premium for a week: (hours over 40) * (OT rate - base rate)
 function weekOvertimePremium(weekDays) {
   var worked = getWeekWorkedHours(weekDays);
-  if (worked > 40) return (worked - 40) * (OVERTIME_RATE - RATE);
-  return 0;
+  if (worked <= 40) return 0;
+  // Use rate from first day of the week
+  var weekRate = weekDays.length > 0 ? rateForDate(weekDays[0].d.substring(0, 10)) : RATE;
+  return (worked - 40) * (OVERTIME_RATE - weekRate);
 }
 // Get all days for a week by its Saturday key
 function getWeekDaysForSat(satKey) {
@@ -1239,11 +1252,11 @@ function renderDayCard(dy) {
     if (isZero(dy.c)) {
       h += '$0 (unpaid day)';
     } else if (isAuto(dy.c)) {
-      h += (DHRS[dy.w] || 8) + 'h &times; $' + RATE;
+      h += (DHRS[dy.w] || 8) + 'h &times; $' + rateForDate(dy.d.substring(0, 10));
     } else {
       var effH = effectiveHours(dy);
       if (effH > 0) {
-        h += effH + 'h &times; $' + RATE;
+        h += effH + 'h &times; $' + rateForDate(dy.d.substring(0, 10));
         if (addons > 0) h += ' + $' + addons;
         else if (addons < 0) h += ' \u2013 $' + Math.abs(addons);
       }
